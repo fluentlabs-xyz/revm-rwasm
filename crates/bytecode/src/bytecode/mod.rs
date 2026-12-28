@@ -200,11 +200,25 @@ impl Bytecode {
     #[inline]
     pub fn new_rwasm(module: Arc<Module>, raw: Option<Bytes>) -> Self {
         let raw = raw.unwrap_or_else(|| module.encode().into());
-        Self::Rwasm(Arc::new(RwasmBytecode {
-            module,
-            raw,
-            hash: OnceLock::new(),
-        }))
+        Self::Rwasm(Arc::new(RwasmBytecode::new_decoded(module, raw)))
+    }
+
+    /// Creates new Rwasm [`Bytecode`] whose bytes are decoded when the code is run.
+    ///
+    /// DANGER: only for bytes that the code hash of an account binds, see
+    /// [`RwasmBytecode::new_undecoded`].
+    #[inline]
+    pub fn new_rwasm_undecoded(raw: Bytes) -> Self {
+        Self::Rwasm(Arc::new(RwasmBytecode::new_undecoded(raw)))
+    }
+
+    /// Creates new Rwasm [`Bytecode`] from its hash and length, with its bytes or without.
+    ///
+    /// DANGER: whoever takes the result of the run has to hold both against the bytes, see
+    /// [`RwasmBytecode::new_by_hash`].
+    #[inline]
+    pub fn new_rwasm_by_hash(hash: B256, length: usize, bytes: Option<Bytes>) -> Self {
+        Self::Rwasm(Arc::new(RwasmBytecode::new_by_hash(hash, length, bytes)))
     }
 
     /// Creates new ownable account [`Bytecode`]
@@ -328,6 +342,12 @@ impl Bytecode {
         self.kind() == BytecodeKind::Rwasm
     }
 
+    /// Returns `true` if bytecode is rwasm that came by its hash: [`Self::new_rwasm_by_hash`].
+    #[inline]
+    pub fn is_by_hash(&self) -> bool {
+        matches!(self, Bytecode::Rwasm(inner) if inner.is_by_hash())
+    }
+
     /// Returns `true` if bytecode is an ownable account.
     #[inline]
     pub fn is_ownable_account(&self) -> bool {
@@ -367,7 +387,7 @@ impl Bytecode {
             Bytecode::BytecodeInner(inner) => *inner
                 .hash
                 .get_or_init(|| keccak256(&inner.bytecode[..inner.original_len])),
-            Bytecode::Rwasm(inner) => *inner.hash.get_or_init(|| keccak256(&*inner.raw)),
+            Bytecode::Rwasm(inner) => *inner.hash.get_or_init(|| keccak256(inner.raw())),
             Bytecode::OwnableAccount(inner) => *inner.hash.get_or_init(|| keccak256(&*inner.raw)),
         }
     }
@@ -379,7 +399,7 @@ impl Bytecode {
     pub fn bytecode(&self) -> &Bytes {
         match self {
             Bytecode::BytecodeInner(inner) => &inner.bytecode,
-            Bytecode::Rwasm(inner) => &inner.raw,
+            Bytecode::Rwasm(inner) => inner.raw(),
             Bytecode::OwnableAccount(inner) => &inner.raw,
         }
     }
@@ -389,7 +409,7 @@ impl Bytecode {
     pub fn bytecode_ptr(&self) -> *const u8 {
         match self {
             Bytecode::BytecodeInner(inner) => inner.bytecode.as_ptr(),
-            Bytecode::Rwasm(inner) => inner.raw.as_ptr(),
+            Bytecode::Rwasm(inner) => inner.as_ptr(),
             Bytecode::OwnableAccount(inner) => inner.raw.as_ptr(),
         }
     }
@@ -399,7 +419,7 @@ impl Bytecode {
     pub fn bytes(&self) -> Bytes {
         match self {
             Bytecode::BytecodeInner(inner) => inner.bytecode.clone(),
-            Bytecode::Rwasm(inner) => inner.raw.clone(),
+            Bytecode::Rwasm(inner) => inner.raw().clone(),
             Bytecode::OwnableAccount(inner) => inner.raw.clone(),
         }
     }
@@ -409,7 +429,7 @@ impl Bytecode {
     pub fn bytes_ref(&self) -> &Bytes {
         match self {
             Bytecode::BytecodeInner(inner) => &inner.bytecode,
-            Bytecode::Rwasm(inner) => &inner.raw,
+            Bytecode::Rwasm(inner) => inner.raw(),
             Bytecode::OwnableAccount(inner) => &inner.raw,
         }
     }
@@ -419,7 +439,7 @@ impl Bytecode {
     pub fn bytes_slice(&self) -> &[u8] {
         match self {
             Bytecode::BytecodeInner(inner) => &inner.bytecode,
-            Bytecode::Rwasm(inner) => &inner.raw,
+            Bytecode::Rwasm(inner) => inner.raw(),
             Bytecode::OwnableAccount(inner) => &inner.raw,
         }
     }
@@ -429,7 +449,7 @@ impl Bytecode {
     pub fn original_bytes(&self) -> Bytes {
         match self {
             Bytecode::BytecodeInner(inner) => inner.bytecode.slice(..inner.original_len),
-            Bytecode::Rwasm(inner) => inner.raw.clone(),
+            Bytecode::Rwasm(inner) => inner.raw().clone(),
             Bytecode::OwnableAccount(inner) => inner.raw.clone(),
         }
     }
@@ -439,7 +459,7 @@ impl Bytecode {
     pub fn original_byte_slice(&self) -> &[u8] {
         match self {
             Bytecode::BytecodeInner(inner) => &inner.bytecode[..inner.original_len],
-            Bytecode::Rwasm(inner) => &inner.raw,
+            Bytecode::Rwasm(inner) => inner.raw(),
             Bytecode::OwnableAccount(inner) => &inner.raw,
         }
     }
@@ -449,7 +469,7 @@ impl Bytecode {
     pub fn len(&self) -> usize {
         match self {
             Bytecode::BytecodeInner(inner) => inner.original_len,
-            Bytecode::Rwasm(inner) => inner.raw.len(),
+            Bytecode::Rwasm(inner) => inner.len(),
             Bytecode::OwnableAccount(inner) => inner.raw.len(),
         }
     }
@@ -459,7 +479,7 @@ impl Bytecode {
     pub fn is_empty(&self) -> bool {
         match self {
             Bytecode::BytecodeInner(inner) => inner.original_len == 0,
-            Bytecode::Rwasm(inner) => inner.raw.len() == 0,
+            Bytecode::Rwasm(inner) => inner.len() == 0,
             Bytecode::OwnableAccount(inner) => inner.raw.len() == 0,
         }
     }
