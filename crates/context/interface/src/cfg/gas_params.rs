@@ -874,12 +874,19 @@ impl GasParams {
     /// matches `get_tokens_in_calldata(input, nonzero)`.
     #[inline]
     pub fn tx_floor_cost(&self, input: &[u8]) -> u64 {
-        let zero_multiplier = self.tx_floor_token_zero_byte_multiplier();
         let non_zero_multiplier = self.tx_token_non_zero_byte_multiplier();
-        let floor_tokens = if zero_multiplier == non_zero_multiplier {
+        self.tx_floor_cost_of(input, || get_tokens_in_calldata(input, non_zero_multiplier))
+    }
+
+    /// As [`Self::tx_floor_cost`], for whoever has counted the calldata's tokens for the regular gas:
+    /// `tokens_in_calldata` gives `get_tokens_in_calldata(input, nonzero)`.
+    #[inline]
+    fn tx_floor_cost_of(&self, input: &[u8], tokens_in_calldata: impl FnOnce() -> u64) -> u64 {
+        let non_zero_multiplier = self.tx_token_non_zero_byte_multiplier();
+        let floor_tokens = if self.tx_floor_token_zero_byte_multiplier() == non_zero_multiplier {
             input.len() as u64 * non_zero_multiplier
         } else {
-            get_tokens_in_calldata(input, non_zero_multiplier)
+            tokens_in_calldata()
         };
         self.tx_floor_cost_with_tokens(floor_tokens)
     }
@@ -1064,8 +1071,8 @@ impl GasParams {
         // intrinsic base.
         let access_list_floor_tokens =
             self.tx_floor_tokens_in_access_list(access_list_accounts, access_list_storages);
-        let mut floor_gas =
-            self.tx_floor_cost(input) + access_list_floor_tokens * self.tx_floor_cost_per_token();
+        let mut floor_gas = self.tx_floor_cost_of(input, || tokens_in_calldata)
+            + access_list_floor_tokens * self.tx_floor_cost_per_token();
         if eip2780.is_some() {
             floor_gas = floor_gas - self.tx_floor_cost_base_gas() + base_and_to_and_value_gas;
         }
@@ -1863,5 +1870,17 @@ mod tests {
         assert_eq!(prague.tx_floor_tokens_in_access_list(2, 3), 0);
         let prague_gas = prague.initial_tx_gas(b"", false, 2, 3, 0, None);
         assert_eq!(prague_gas.floor_gas(), prague.tx_floor_cost_base_gas());
+    }
+
+    /// The tokens are counted once for both; the floor alone counts them anew.
+    #[test]
+    fn the_floor_of_a_transaction_is_that_of_its_calldata() {
+        let input = [0, 0, 0, 1, 2];
+        for (spec, tokens) in [(SpecId::PRAGUE, 3 + 2 * 4), (SpecId::AMSTERDAM, 5 * 4)] {
+            let params = GasParams::new_spec(spec);
+            let floor = params.initial_tx_gas(&input, false, 0, 0, 0, None);
+            assert_eq!(floor.floor_gas(), params.tx_floor_cost(&input), "{spec:?}");
+            assert_eq!(floor.floor_gas(), params.tx_floor_cost_with_tokens(tokens));
+        }
     }
 }

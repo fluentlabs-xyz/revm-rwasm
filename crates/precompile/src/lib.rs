@@ -522,6 +522,50 @@ mod test {
     }
 
     #[test]
+    fn every_spec_has_its_addresses_and_the_version_of_each_precompile() {
+        use PrecompileSpecId::*;
+        for (spec, last) in [
+            (HOMESTEAD, 0x04),
+            (BYZANTIUM, 0x08),
+            (ISTANBUL, 0x09),
+            (BERLIN, 0x09),
+            (CANCUN, 0x0a),
+            (PRAGUE, 0x11),
+            (OSAKA, 0x11),
+        ] {
+            let precompiles = Precompiles::new(spec);
+            let mut expected: Vec<Address> = (1..=last).map(crate::u64_to_address).collect();
+            if spec == OSAKA {
+                expected.push(crate::u64_to_address(0x100));
+            }
+            let sorted = |addresses: &mut dyn Iterator<Item = &Address>| {
+                let mut addresses: Vec<Address> = addresses.copied().collect();
+                addresses.sort();
+                addresses
+            };
+            assert_eq!(
+                sorted(&mut precompiles.inner().keys()),
+                expected,
+                "{spec:?}"
+            );
+            assert_eq!(
+                sorted(&mut precompiles.addresses_set().iter()),
+                expected,
+                "{spec:?}"
+            );
+            for address in &expected {
+                let own = precompiles.get(address).expect("the address is in the set");
+                let of_spec = own.id().precompile(spec).expect("not a custom precompile");
+                assert_eq!(own.address(), address, "{spec:?}");
+                assert_eq!(of_spec.address(), address, "{spec:?}");
+                assert_eq!(own.fn_ as usize, of_spec.fn_ as usize, "{spec:?} {address}");
+                let listed = &precompiles.inner()[address];
+                assert_eq!(own.fn_ as usize, listed.fn_ as usize, "{spec:?} {address}");
+            }
+        }
+    }
+
+    #[test]
     fn test_difference_precompile_sets() {
         let difference = Precompiles::istanbul().difference(Precompiles::berlin());
         assert!(difference.is_empty());
