@@ -141,6 +141,9 @@ insta = { version = "1.43", default-features = false, features = ["json"] }
 # rwasm
 rwasm = { version = "0.7.1", default-features = false }
 
+[patch.crates-io]
+rwasm = { git = "file:///home/djadjka/Work/rwasm", rev = "070e05edab382f091fae470f271039b8763edfcb" }
+
 [workspace.package]
 readme = "README.md"
 license = "MIT"

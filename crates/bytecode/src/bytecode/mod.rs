@@ -18,7 +18,7 @@ use crate::{
 use primitives::{
     alloy_primitives::Sealable, keccak256, Address, Bytes, OnceLock, B256, KECCAK_EMPTY,
 };
-use rwasm::RwasmModule;
+use rwasm::v2::Module;
 use std::sync::Arc;
 
 /// Ethereum EVM bytecode.
@@ -177,7 +177,8 @@ impl Bytecode {
     /// Panics if bytecode is in incorrect format. If you want to handle errors use [`Self::new_raw_checked`].
     #[inline]
     pub fn new_raw(bytecode: Bytes) -> Self {
-        Self::new_raw_checked(bytecode).expect("Expect correct bytecode")
+        Self::new_raw_checked(bytecode)
+            .unwrap_or_else(|error| panic!("Expect correct bytecode: {error}"))
     }
 
     /// Creates a new EIP-7702 [`Bytecode`] from [`Address`].
@@ -197,8 +198,8 @@ impl Bytecode {
 
     /// Creates new Rwasm [`Bytecode`]
     #[inline]
-    pub fn new_rwasm(module: RwasmModule, raw: Option<Bytes>) -> Self {
-        let raw = raw.unwrap_or_else(|| module.serialize().into());
+    pub fn new_rwasm(module: Arc<Module>, raw: Option<Bytes>) -> Self {
+        let raw = raw.unwrap_or_else(|| module.encode().into());
         Self::Rwasm(Arc::new(RwasmBytecode {
             module,
             raw,

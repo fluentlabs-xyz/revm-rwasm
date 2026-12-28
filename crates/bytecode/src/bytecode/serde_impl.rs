@@ -1,6 +1,5 @@
-use super::{Bytecode, BytecodeKind, JumpTable};
+use super::{Arc, Bytecode, BytecodeKind, JumpTable, RwasmBytecode};
 use primitives::{Address, Bytes};
-use rwasm::RwasmModule;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
@@ -14,7 +13,7 @@ enum BytecodeSerde {
         delegated_address: Address,
     },
     Rwasm {
-        rwasm_module: RwasmModule,
+        bytecode: Bytes,
     },
     OwnableAccount {
         owner_address: Address,
@@ -40,7 +39,7 @@ impl Serialize for Bytecode {
                 repr.serialize(serializer)
             }
             Bytecode::Rwasm(inner) => BytecodeSerde::Rwasm {
-                rwasm_module: inner.module.clone(),
+                bytecode: inner.raw().clone(),
             }
             .serialize(serializer),
             Bytecode::OwnableAccount(inner) => BytecodeSerde::OwnableAccount {
@@ -72,7 +71,9 @@ impl<'de> Deserialize<'de> for Bytecode {
             BytecodeSerde::Eip7702 { delegated_address } => {
                 Ok(Self::new_eip7702(delegated_address))
             }
-            BytecodeSerde::Rwasm { rwasm_module } => Ok(Self::new_rwasm(rwasm_module, None)),
+            BytecodeSerde::Rwasm { bytecode } => RwasmBytecode::new(bytecode)
+                .map(|code| Self::Rwasm(Arc::new(code)))
+                .map_err(serde::de::Error::custom),
             BytecodeSerde::OwnableAccount {
                 owner_address,
                 metadata,

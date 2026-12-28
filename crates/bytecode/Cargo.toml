@@ -55,7 +55,6 @@ serde = [
 	"primitives/serde",
 	"bitvec/serde",
 	"phf?/serde",
-    "rwasm/serde",
 ]
 parse = ["phf", "paste"]
 

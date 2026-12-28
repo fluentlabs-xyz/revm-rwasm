@@ -11,6 +11,8 @@ pub enum BytecodeDecodeError {
     OwnableAccount(OwnableAccountDecodeError),
     /// Rwasm decode error
     MalformedRwasmBinary,
+    /// Rwasm of this version, which is a module of the stack form
+    RwasmStackForm(u8),
 }
 
 impl From<Eip7702DecodeError> for BytecodeDecodeError {
@@ -33,6 +35,10 @@ impl fmt::Display for BytecodeDecodeError {
             Self::Eip7702(e) => fmt::Display::fmt(e, f),
             Self::OwnableAccount(e) => fmt::Display::fmt(e, f),
             Self::MalformedRwasmBinary => fmt::Display::fmt("malformed rwasm binary", f),
+            Self::RwasmStackForm(version) => write!(
+                f,
+                "a module of the stack form, version {version}; deploy it again"
+            ),
         }
     }
 }
