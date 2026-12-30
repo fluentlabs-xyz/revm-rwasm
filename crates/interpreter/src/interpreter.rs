@@ -13,7 +13,7 @@ pub use ext_bytecode::ExtBytecode;
 pub use input::InputsImpl;
 pub use return_data::ReturnDataImpl;
 pub use runtime_flags::RuntimeFlags;
-pub use shared_memory::{num_words, resize_memory, SharedMemory};
+pub use shared_memory::{note_grown_memory, num_words, resize_memory, SharedMemory};
 pub use stack::{Stack, STACK_LIMIT};
 
 // imports
@@ -354,8 +354,15 @@ impl<IW: InterpreterTypes> Interpreter<IW> {
                 break e;
             }
         };
+        self.finish(e)
+    }
+
+    /// Ends a run that stopped at a [`step`](Self::step) with `result`: the action that the
+    /// instruction has set, or else a halt with that result.
+    #[inline]
+    pub fn finish(&mut self, result: InstructionResult) -> InterpreterAction {
         if self.bytecode.action().is_none() {
-            self.halt(e);
+            self.halt(result);
         }
         debug_assert!(self.bytecode.is_end());
         self.take_next_action()
