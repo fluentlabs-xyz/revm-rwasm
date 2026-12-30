@@ -143,7 +143,7 @@ insta = { version = "1.43", default-features = false, features = ["json"] }
 rwasm = { version = "0.7.1", default-features = false }
 
 [patch.crates-io]
-rwasm = { git = "file:///home/djadjka/Work/rwasm", rev = "f6a71c6ff2532a65d51b46e9d86905f1c4787e53" }
+rwasm = { git = "file:///home/djadjka/Work/rwasm", rev = "291f40c520738a255456ca92bf24bbae95ef1ef6" }
 
 [workspace.package]
 readme = "README.md"
