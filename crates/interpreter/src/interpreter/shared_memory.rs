@@ -1,5 +1,5 @@
 use super::MemoryTr;
-use crate::InstructionResult;
+use crate::{gas::MemoryGas, InstructionResult};
 use context_interface::cfg::GasParams;
 use core::{
     cell::{Ref, RefCell, RefMut},
@@ -280,6 +280,19 @@ impl SharedMemory {
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// Returns the address of the current memory range, its length, and how long it can become
+    /// without a move of the buffer.
+    ///
+    /// The bytes behind the length are not initialized. A resize can move the buffer.
+    #[inline]
+    pub fn as_raw_parts_mut(&mut self) -> (*mut u8, usize, usize) {
+        let mut buffer = self.buffer_ref_mut();
+        // SAFETY: the checkpoint is within the length of the buffer.
+        let start = unsafe { buffer.as_mut_ptr().add(self.my_checkpoint) };
+        let [length, room] = [buffer.len(), buffer.capacity()].map(|end| end - self.my_checkpoint);
+        (start, length, room)
     }
 
     /// Resizes the memory in-place so that `len` is equal to `new_len`.
@@ -606,6 +619,34 @@ fn resize_memory_cold<Memory: MemoryTr>(
     Ok(())
 }
 
+/// Notes a growth of the memory that was made and paid through
+/// [`SharedMemory::as_raw_parts_mut`]: the new length, and with it the number of words and their
+/// `expansion_cost`, from which [`resize_memory`] takes the price of the next growth.
+///
+/// # Safety
+///
+/// - The room has at least `num_words * 32` bytes, and all of them are initialized.
+/// - `expansion_cost` is what the gas parameters of the frame give for `num_words`, and its
+///   difference to the last one is already taken from `gas`.
+#[inline]
+pub unsafe fn note_grown_memory(
+    gas: &mut crate::Gas,
+    memory: &mut SharedMemory,
+    num_words: usize,
+    expansion_cost: u64,
+) {
+    *gas.memory_mut() = MemoryGas {
+        words_num: num_words,
+        expansion_cost,
+    };
+    // SAFETY: the caller's.
+    unsafe {
+        memory
+            .buffer_ref_mut()
+            .set_len(memory.my_checkpoint + num_words * 32);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -670,6 +711,43 @@ mod tests {
         assert_eq!(sm1.buffer_ref().len(), 32);
         assert_eq!(sm1.my_checkpoint, 0);
         assert_eq!(sm1.len(), 32);
+    }
+
+    #[test]
+    fn a_growth_that_was_only_noted_is_as_one_by_resize() {
+        use primitives::hardfork::SpecId;
+
+        let params = GasParams::new_spec(SpecId::OSAKA);
+        // a frame below, so that the range does not begin with the buffer
+        let mut parents = [SharedMemory::new(), SharedMemory::new()];
+        parents.iter_mut().for_each(|parent| parent.resize(64));
+        let [mut resized, mut noted] = parents.each_mut().map(|it| it.new_child_context());
+        let [mut expected, mut gas] = [crate::Gas::new(100_000); 2];
+
+        let words = 30;
+        resize_memory(&mut expected, &mut resized, &params, 0, words * 32).unwrap();
+        let (start, length, room) = noted.as_raw_parts_mut();
+        assert_eq!((length, room), (0, 4096 - 64));
+        let cost = params.memory_cost(words);
+        assert!(gas.record_regular_cost(cost));
+        // SAFETY: the room is larger, and the growth is written and paid.
+        unsafe {
+            start.write_bytes(0, words * 32);
+            note_grown_memory(&mut gas, &mut noted, words, cost);
+        }
+        assert_eq!(
+            (gas, &noted.context_memory()[..]),
+            (expected, &[0; 960][..])
+        );
+        assert_eq!(parents[1].full_len(), 64 + 960);
+
+        // the next growth is paid from there on, also where it moves the buffer
+        for (gas, memory) in [(&mut expected, &mut resized), (&mut gas, &mut noted)] {
+            memory.set(0, &[7; 32]);
+            resize_memory(gas, memory, &params, 9_000, 32).unwrap();
+        }
+        assert_eq!(gas, expected);
+        assert_eq!(*noted.context_memory(), *resized.context_memory());
     }
 
     #[test]
